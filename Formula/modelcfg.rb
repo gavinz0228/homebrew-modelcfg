@@ -9,7 +9,9 @@ class Modelcfg < Formula
 
   def install
     system "npm", "install", "-g", "--prefix", libexec
-    bin.install_symlink Dir["#{libexec}/bin/*"]
+    %w[modelcfg llms llm-switcher].each do |name|
+      bin.install_symlink libexec/"bin/#{name}"
+    end
   end
 
   test do
