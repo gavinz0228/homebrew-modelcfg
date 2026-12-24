@@ -9,6 +9,10 @@ class Modelcfg < Formula
 
   def install
     system "npm", "install", "-g", "--prefix", libexec
+    # npm symlinks the root package back to the (temp) build dir — materialize it
+    pkg = libexec/"lib/node_modules/modelcfg"
+    pkg.unlink if pkg.symlink?
+    pkg.install Dir[buildpath/"*"]
     %w[modelcfg llms llm-switcher].each do |name|
       bin.install_symlink libexec/"bin/#{name}"
     end
