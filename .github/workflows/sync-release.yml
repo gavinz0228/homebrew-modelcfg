@@ -21,8 +21,10 @@ jobs:
           ref: main
       - name: Verify upstream archive and update manifest
         shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          import base64, hashlib, json, re, urllib.request
+          import os, base64, hashlib, json, re, urllib.request
           from pathlib import Path
 
           def fetch(url):
@@ -34,7 +36,10 @@ jobs:
                   raise ValueError('Expected stable version')
               return tuple(map(int, value.split('.')))
 
-          release = json.loads(fetch('https://api.github.com/repos/gavinz0228/modelcfg/releases/latest'))
+          # Authenticate only the fixed GitHub API request, never archive downloads.
+          request = urllib.request.Request('https://api.github.com/repos/gavinz0228/modelcfg/releases/latest')
+          request.add_unredirected_header('Authorization', 'Bearer ' + os.environ['GH_TOKEN'])
+          release = json.loads(fetch(request))
           tag = release['tag_name']
           if release['draft'] or release['prerelease'] or not tag.startswith('v'):
               raise ValueError('Not a stable release')
