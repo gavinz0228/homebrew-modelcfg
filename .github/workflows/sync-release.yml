@@ -1,0 +1,73 @@
+name: Sync stable modelcfg releases
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync-release.yml']
+
+permissions:
+  contents: write
+concurrency: sync-stable-modelcfg
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Verify upstream archive and update manifest
+        shell: python
+        run: |
+          import base64, hashlib, json, re, urllib.request
+          from pathlib import Path
+
+          def fetch(url):
+              with urllib.request.urlopen(url, timeout=45) as response:
+                  return response.read()
+
+          def version(value):
+              if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', value):
+                  raise ValueError('Expected stable version')
+              return tuple(map(int, value.split('.')))
+
+          release = json.loads(fetch('https://api.github.com/repos/gavinz0228/modelcfg/releases/latest'))
+          tag = release['tag_name']
+          if release['draft'] or release['prerelease'] or not tag.startswith('v'):
+              raise ValueError('Not a stable release')
+          new = tag[1:]
+          manifest = Path('Formula/modelcfg.rb')
+          text = manifest.read_text()
+          old = re.search(r'modelcfg-([0-9.]+)[.]tgz', text)[1]
+          previous = re.search(r'sha256 "([a-f0-9]{64})"', text)[1]
+          if version(new) < version(old):
+              raise ValueError('Refusing a downgrade')
+          url = f'https://registry.npmjs.org/modelcfg/-/modelcfg-{new}.tgz'
+          meta = json.loads(fetch('https://registry.npmjs.org/modelcfg/latest'))
+          if meta['version'] != new or meta['name'] != 'modelcfg' or meta['dist']['tarball'] != url:
+              raise ValueError('npm latest and GitHub release differ')
+          archive = fetch(url)
+          integrity = 'sha512-' + base64.b64encode(hashlib.sha512(archive).digest()).decode()
+          if integrity != meta['dist']['integrity']:
+              raise ValueError('npm integrity mismatch')
+          digest = hashlib.sha256(archive).hexdigest()
+          if new == old:
+              if digest != previous:
+                  raise ValueError('Existing release changed unexpectedly')
+              print('Verified', tag)
+          else:
+              old_url = f'https://registry.npmjs.org/modelcfg/-/modelcfg-{old}.tgz'
+              if text.count(old_url) != 1 or text.count(previous) != 1:
+                  raise ValueError('Unexpected formula layout')
+              manifest.write_text(text.replace(old_url, url).replace(previous, digest))
+      - name: Publish verified change
+        run: |
+          git diff --quiet -- Formula/modelcfg.rb && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- Formula/modelcfg.rb
+          git commit -m 'Sync stable modelcfg release'
+          git push origin HEAD:main
