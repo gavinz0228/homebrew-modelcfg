@@ -1,8 +1,8 @@
 class Modelcfg < Formula
   desc "Switch models and providers across coding agents"
   homepage "https://github.com/gavinz0228/modelcfg"
-  url "https://registry.npmjs.org/modelcfg/-/modelcfg-0.4.0.tgz"
-  sha256 "7eff6b6f5e3a4a68c8b53b6e6be345215cbb720929e061df26e0ff89b5037508"
+  url "https://registry.npmjs.org/modelcfg/-/modelcfg-0.4.1.tgz"
+  sha256 "1f5ca81083a74ac91a6df7434609d1e951c9f42d26cb683d0234ab822270b94e"
   license "MIT"
 
   depends_on "node"
