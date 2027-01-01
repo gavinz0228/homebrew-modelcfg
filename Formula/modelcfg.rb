@@ -8,7 +8,8 @@ class Modelcfg < Formula
   depends_on "node"
 
   def install
-    system "npm", "install", "-g", "--prefix", libexec
+    # The tarball ships built files; its prepare script needs tools that are not in it.
+    system "npm", "install", "-g", "--ignore-scripts", "--prefix", libexec
     # npm symlinks the root package back to the (temp) build dir — materialize it
     pkg = libexec/"lib/node_modules/modelcfg"
     pkg.unlink if pkg.symlink?
