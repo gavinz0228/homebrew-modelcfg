@@ -5,20 +5,21 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/sync-release.yml']
+    paths: ['.github/workflows/sync-release.yml', 'Formula/modelcfg.rb']
+  pull_request:
 
 permissions:
-  contents: write
-concurrency: sync-stable-modelcfg
+  contents: read
+concurrency: sync-stable-modelcfg-${{ github.ref }}
 
 jobs:
-  sync:
+  prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: main
       - name: Verify upstream archive and update manifest
         shell: python
         env:
@@ -68,6 +69,57 @@ jobs:
               if text.count(old_url) != 1 or text.count(previous) != 1:
                   raise ValueError('Unexpected formula layout')
               manifest.write_text(text.replace(old_url, url).replace(previous, digest))
+      - id: diff
+        run: |
+          if git diff --quiet -- Formula/modelcfg.rb; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifest
+          path: Formula/modelcfg.rb
+
+  install-test:
+    needs: prepare
+    # Scheduled runs only install when there is a new release.
+    if: needs.prepare.outputs.changed == 'true' || github.event_name != 'schedule'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: manifest
+          path: Formula
+      - name: Install from this formula and run it
+        run: |
+          set -euo pipefail
+          # brew taps the committed state, so commit the candidate locally.
+          git -c user.name=ci -c user.email=ci@localhost commit -qam candidate || true
+          brew tap gavinz0228/modelcfg "$PWD"
+          brew trust --formula gavinz0228/modelcfg/modelcfg || true
+          brew install gavinz0228/modelcfg/modelcfg
+          brew test gavinz0228/modelcfg/modelcfg
+          expected=$(sed -nE 's/.*modelcfg-([0-9.]+)\.tgz.*/\1/p' Formula/modelcfg.rb)
+          test "$("$(brew --prefix)/bin/modelcfg" --version)" = "modelcfg@$expected"
+          MODELCFG_HOME="$RUNNER_TEMP/fixture" "$(brew --prefix)/bin/modelcfg" all ollama/example --include-missing --dry-run
+
+  publish:
+    needs: [prepare, install-test]
+    if: needs.prepare.outputs.changed == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: manifest
+          path: Formula
       - name: Publish verified change
         run: |
           git diff --quiet -- Formula/modelcfg.rb && exit 0
